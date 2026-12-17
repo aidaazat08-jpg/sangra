@@ -225,6 +225,14 @@
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     }
 
+    const FALLBACK_IMG = makeEditorialSVG({ type: 'corset', subtitle: 'SANGRA' });
+
+    function onImgError(img) {
+      if (!img || img.dataset.fbDone === '1') return;
+      img.dataset.fbDone = '1';
+      img.src = FALLBACK_IMG;
+    }
+
     const I18N = {
       kz: {
         navNew: 'Жаңа коллекция', navWomen: 'Әйелдер', navMen: 'Ерлер', navAdmin: 'Әкімшілік',
@@ -386,7 +394,7 @@
               materialsRU: p.materials_ru || old.materialsRU || '',
               sizes: (p.sizes || 'XS, S, M, L').split(',').map(s => s.trim()).filter(Boolean),
               colors: ['Crimson', 'Black'],
-              images: p.image ? [p.image] : (old.images || [makeEditorialSVG({ type: 'corset', subtitle: 'SANGRA' })])
+              images: (old.images && old.images.length) ? old.images : (p.image ? [p.image] : [FALLBACK_IMG])
             };
           });
           saveLS('products', state.products);
@@ -456,7 +464,7 @@
             const p = state.products.find(x => x.id === item.productId);
             if (!p) return '';
             return `<div class="flex gap-4 border-b border-sangra-border pb-4">
-              <img src="${p.images[0]}" class="w-20 h-24 object-cover bg-sangra-obsidian" />
+              <img src="${p.images[0]}" onerror="onImgError(this)" class="w-20 h-24 object-cover bg-sangra-obsidian" />
               <div class="flex-1 flex flex-col justify-between">
                 <div><h4 class="text-sm font-medium">${state.lang === 'kz' ? p.nameKZ : p.nameRU}</h4><p class="text-xs text-sangra-muted">${t('size')}: ${item.size} × ${item.qty}</p></div>
                 <div class="flex justify-between items-center"><span class="text-sm font-medium">${formatPrice(p.price * item.qty)}</span><button onclick="removeCartItem(${idx})" class="text-xs text-sangra-crimson hover:underline">${t('delete')}</button></div>
@@ -551,33 +559,47 @@
         </form>`;
     }
 
+    function consumeOrderedSizesOnly(cartItems) {
+      cartItems.forEach(item => {
+        const prod = state.products.find(p => p.id === item.productId);
+        if (!prod || !Array.isArray(prod.sizes)) return;
+        const idx = prod.sizes.indexOf(item.size);
+        if (idx !== -1) {
+          prod.sizes.splice(idx, 1);
+        }
+      });
+      saveLS('products', state.products);
+    }
+
     function submitOrder(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
       const orderId = 'SG-' + Math.floor(100000 + Math.random() * 900000);
       const total = state.cart.reduce((s, item) => { const p = state.products.find(x => x.id === item.productId); return s + (p ? p.price * item.qty : 0); }, 0);
-      const items = state.cart.map(i => { const p = state.products.find(x => x.id === i.productId); return { name: p ? (p.nameKZ || p.nameRU) : i.productId, size: i.size, qty: i.qty }; });
+      const items = state.cart.map(i => { const p = state.products.find(x => x.id === i.productId); return { productId: i.productId, name: p ? (p.nameKZ || p.nameRU) : i.productId, size: i.size, qty: i.qty }; });
       state.orders.unshift({ id: orderId, date: new Date().toLocaleString(), customer: fd.get('name'), phone: fd.get('phone'), address: fd.get('address'), payment: fd.get('payment'), notes: fd.get('notes'), total, status: 'New', items });
       saveLS('orders', state.orders);
+
+      consumeOrderedSizesOnly(items);
 
       const lines = items.map((c, idx) => `${idx + 1}. ${c.name} | Өлшем: ${c.size} | ×${c.qty}`);
       const msg = [`Сәлеметсіз бе, SANGRA! Жаңа тапсырыс (${orderId}):`, '', ...lines, '', `Жалпы: ${formatPrice(total)}`, `Клиент: ${fd.get('name')}`, `Телефон: ${fd.get('phone')}`, `Мекенжай: ${fd.get('address')}`, `Төлем: ${fd.get('payment')}`, `Түсініктеме: ${fd.get('notes') || '-'}`].join('\n');
       window.open(`https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(msg)}`, '_blank');
 
-      state.cart = []; saveLS('cart', state.cart); renderChrome();
+      state.cart = []; saveLS('cart', state.cart); renderAll();
       document.getElementById('checkout-content').innerHTML = `<div class="text-center py-10 space-y-4"><div class="w-12 h-12 mx-auto rounded-full bg-sangra-crimson text-white flex items-center justify-center text-xl">✓</div><h2 class="font-serif text-3xl">${t('orderSuccessTitle')}</h2><p class="text-sm text-sangra-muted max-w-md mx-auto">${t('orderSuccessText')}</p><p class="text-xs uppercase tracking-[0.2em] bg-white border border-sangra-border inline-block px-5 py-2.5">${t('orderId')}: <strong class="text-sangra-crimson">${orderId}</strong></p><div class="pt-4"><button onclick="toggleCheckoutModal(false);navigate('home')" class="px-8 py-3 bg-sangra-obsidian text-white text-xs uppercase tracking-[0.2em] hover:bg-sangra-crimson transition">${t('continueShopping')}</button></div></div>`;
     }
 
     function productCardHTML(p) {
       const liked = state.wishlist.includes(p.id);
       const name = state.lang === 'kz' ? p.nameKZ : p.nameRU;
-      const img1 = (p.images && p.images[0]) || makeEditorialSVG({ type: 'corset', subtitle: 'SANGRA' });
+      const img1 = (p.images && p.images[0]) || FALLBACK_IMG;
       const img2 = (p.images && p.images[1]) || img1;
       return `
         <article onclick="navigate('product',{productId:'${p.id}'})" class="product-card group cursor-pointer flex flex-col">
           <div class="relative aspect-[3/4] overflow-hidden bg-sangra-obsidian mb-3">
-            <img src="${img1}" alt="${name}" class="img-primary w-full h-full object-cover transition duration-500" />
-            <img src="${img2}" alt="${name}" class="img-secondary absolute inset-0 w-full h-full object-cover opacity-0 transition duration-700" />
+            <img src="${img1}" onerror="onImgError(this)" alt="${name}" class="img-primary w-full h-full object-cover transition duration-500" />
+            <img src="${img2}" onerror="onImgError(this)" alt="${name}" class="img-secondary absolute inset-0 w-full h-full object-cover opacity-0 transition duration-700" />
             ${p.isNew ? `<span class="absolute top-3 left-3 bg-sangra-crimson text-white text-[9px] uppercase tracking-[0.18em] px-2.5 py-1">${t('newBadge')}</span>` : ''}
             <button onclick="toggleWishlist('${p.id}', event)" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center transition shadow-xs" aria-label="Wishlist"><svg width="14" height="14" viewBox="0 0 24 24" fill="${liked ? '#7A0A18' : 'none'}" stroke="${liked ? '#7A0A18' : '#121010'}" stroke-width="1.7"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
           </div>
@@ -592,7 +614,7 @@
       return `
         <div class="animate-fade">
           <section class="relative w-full h-[78vh] min-h-[520px] max-h-[820px] overflow-hidden bg-sangra-obsidian">
-            <img src="${sc.heroImage}" class="w-full h-full object-cover opacity-90" alt="SANGRA Hero" />
+            <img src="${sc.heroImage}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90" alt="SANGRA Hero" />
             <div class="absolute inset-0 bg-gradient-to-t from-sangra-obsidian via-sangra-obsidian/35 to-transparent"></div>
             <div class="absolute inset-0 flex flex-col items-center justify-end text-center text-white px-6 pb-16 sm:pb-24">
               <p class="text-[11px] uppercase tracking-[0.35em] text-white bg-sangra-crimson px-4 py-1 mb-5 font-medium">${sc.logoText || 'SANGRA'} · FW 26/27</p>
@@ -622,8 +644,8 @@
 
           <section class="max-w-[1440px] mx-auto px-4 sm:px-8 pt-20">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              <div onclick="navigate('catalog',{mode:'women'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.womenBanner}" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('womenCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('womenSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
-              <div onclick="navigate('catalog',{mode:'men'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.menBanner}" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('menCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('menSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
+              <div onclick="navigate('catalog',{mode:'women'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.womenBanner}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('womenCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('womenSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
+              <div onclick="navigate('catalog',{mode:'men'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.menBanner}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('menCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('menSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
             </div>
           </section>
 
@@ -663,6 +685,15 @@
         </div>`;
     }
 
+    function pickDetailSizeBtn(btn, sz) {
+      const sel = document.getElementById('detail-size');
+      if (sel) sel.value = sz;
+      document.querySelectorAll('.detail-size-chip').forEach(el => {
+        el.className = 'detail-size-chip px-3.5 py-2 text-xs uppercase tracking-wider border border-sangra-border hover:border-sangra-obsidian transition';
+      });
+      btn.className = 'detail-size-chip px-3.5 py-2 text-xs uppercase tracking-wider border bg-sangra-obsidian text-white border-sangra-obsidian transition';
+    }
+
     function renderProductDetail() {
       const p = state.products.find(x => x.id === state.activeProductId);
       if (!p) return renderHome();
@@ -670,50 +701,64 @@
       const desc = state.lang === 'kz' ? p.descKZ : p.descRU;
       const mats = state.lang === 'kz' ? p.materialsKZ : p.materialsRU;
       const sizes = p.sizes && p.sizes.length ? p.sizes : ['XS', 'S', 'M', 'L'];
+      const firstSize = sizes[0];
       return `
         <div class="max-w-6xl mx-auto px-4 sm:px-8 pt-12 animate-fade">
           <button onclick="navigate('catalog',{mode:'new'})" class="text-xs uppercase tracking-[0.18em] mb-6 hover:text-sangra-crimson">← ${t('viewAll')}</button>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
-            <div class="aspect-[3/4] bg-sangra-obsidian overflow-hidden"><img src="${p.images[0]}" class="w-full h-full object-cover" /></div>
+            <div class="aspect-[3/4] bg-sangra-obsidian overflow-hidden"><img src="${p.images[0]}" onerror="onImgError(this)" class="w-full h-full object-cover" /></div>
             <div class="flex flex-col justify-center space-y-5">
               <h1 class="font-serif text-4xl">${name}</h1>
               <p class="font-serif text-2xl text-sangra-crimson">${formatPrice(p.price)}</p>
               <p class="text-sm text-sangra-muted leading-relaxed">${desc}</p>
               ${mats ? `<p class="text-xs text-sangra-muted"><strong class="text-sangra-ink uppercase tracking-wider">${t('materials')}:</strong> ${mats}</p>` : ''}
               <div>
-                <div class="flex justify-between items-center max-w-[240px] mb-1.5">
+                <div class="flex justify-between items-center max-w-sm mb-2">
                   <label class="text-xs uppercase tracking-wider">${t('size')}</label>
                   <button type="button" onclick="toggleSizeGuide(true, '${p.id}')" class="text-[11px] underline text-sangra-crimson">${t('sizeGuide')}</button>
                 </div>
-                <select id="detail-size" class="luxury-input max-w-[240px]">${sizes.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
+                <div class="flex flex-wrap gap-2 max-w-sm">
+                  ${sizes.map((s, idx) => `<button type="button" onclick="pickDetailSizeBtn(this, '${s}')" class="detail-size-chip px-3.5 py-2 text-xs uppercase tracking-wider border ${idx === 0 ? 'bg-sangra-obsidian text-white border-sangra-obsidian' : 'border-sangra-border hover:border-sangra-obsidian'} transition">${s}</button>`).join('')}
+                </div>
+                <select id="detail-size" class="hidden">${sizes.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
               </div>
               <div class="flex flex-wrap gap-3 pt-2">
-                <button onclick="addToCart('${p.id}', document.getElementById('detail-size').value, 'Crimson', 1)" class="px-10 py-3.5 bg-sangra-obsidian text-white text-xs uppercase tracking-[0.2em] hover:bg-sangra-crimson transition">${t('addToCart')}</button>
-                <button onclick="addToCart('${p.id}', document.getElementById('detail-size').value, 'Crimson', 1);toggleCheckoutModal(true)" class="px-8 py-3.5 bg-sangra-crimson text-white text-xs uppercase tracking-[0.2em] hover:bg-sangra-obsidian transition">${t('submitOrder')}</button>
+                <button onclick="addToCart('${p.id}', document.getElementById('detail-size').value || '${firstSize}', 'Crimson', 1)" class="px-10 py-3.5 bg-sangra-obsidian text-white text-xs uppercase tracking-[0.2em] hover:bg-sangra-crimson transition">${t('addToCart')}</button>
+                <button onclick="addToCart('${p.id}', document.getElementById('detail-size').value || '${firstSize}', 'Crimson', 1);toggleCheckoutModal(true)" class="px-8 py-3.5 bg-sangra-crimson text-white text-xs uppercase tracking-[0.2em] hover:bg-sangra-obsidian transition">${t('submitOrder')}</button>
               </div>
             </div>
           </div>
         </div>`;
     }
 
-    function handleLocalImageUpload(input, targetId) {
+    function readFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Оқу қатесі'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleLocalImageUpload(input, targetId) {
       const files = Array.from(input.files || []);
-      if (!files.length) return;
       const target = document.getElementById(targetId);
-      const r = new FileReader();
-      r.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const w = Math.min(700, img.width);
-          const h = Math.round(img.height * (w / img.width));
-          const c = document.createElement('canvas'); c.width = w; c.height = h;
-          c.getContext('2d').drawImage(img, 0, 0, w, h);
-          if (target) target.value = c.toDataURL('image/jpeg', 0.72);
-          showToast(t('uploadPhotoBtn'));
-        };
-        img.src = r.result;
-      };
-      r.readAsDataURL(files[0]);
+      if (!files.length || !target) return;
+
+      try {
+        const list = [];
+        for (const f of files) {
+          list.push(await readFileAsDataUrl(f));
+        }
+        target.value = input.multiple && target.value.trim()
+          ? target.value.trim() + ', ' + list.join(', ')
+          : list.join(', ');
+        showToast(`${t('uploadPhotoBtn')} (${files.length})`);
+      } catch (e) {
+        showToast('Сурет оқылмады', true);
+      } finally {
+        input.value = '';
+      }
     }
 
     function handleAdminLogin(e) {
@@ -736,7 +781,11 @@
       e.preventDefault();
       const fd = new FormData(e.target);
       const id = (fd.get('id') || '').trim() || ('sg_' + Date.now());
-      const imgs = (fd.get('images') || '').split(',').map(s => s.trim()).filter(Boolean);
+      const rawImgs = (fd.get('images') || '').trim();
+      const imgs = rawImgs
+        ? rawImgs.split(/,\s*(?=data:image\/|https?:\/\/)/).map(s => s.trim()).filter(Boolean)
+        : [FALLBACK_IMG];
+
       const obj = {
         id,
         gender: fd.get('gender') || 'women',
@@ -751,7 +800,7 @@
         materialsRU: (fd.get('materialsRU') || '').trim(),
         sizes: (fd.get('sizes') || 'XS, S, M, L').split(',').map(s => s.trim()).filter(Boolean),
         colors: ['Crimson', 'Black'],
-        images: imgs.length ? imgs : [makeEditorialSVG({ type: 'corset', subtitle: 'SANGRA' })]
+        images: imgs.length ? imgs : [FALLBACK_IMG]
       };
       const idx = state.products.findIndex(x => x.id === id);
       if (idx > -1) state.products[idx] = obj; else state.products.unshift(obj);
@@ -868,8 +917,8 @@
                 <div class="space-y-2">
                   <input id="admin-prod-images" name="images" required value="${editP ? editP.images.join(', ') : ''}" placeholder="Сурет сілтемесі немесе төменнен жүктеңіз" class="luxury-input text-xs" />
                   <label class="upload-dropzone flex items-center justify-center gap-2 py-2.5 px-3 text-xs uppercase tracking-wider text-sangra-crimson cursor-pointer">
-                    <span>${t('uploadPhotoBtn')}</span>
-                    <input type="file" accept="image/*" class="hidden" onchange="handleLocalImageUpload(this, 'admin-prod-images')" />
+                    <span>${t('uploadPhotoBtn')} (2+)</span>
+                    <input type="file" accept="image/*" multiple class="hidden" onchange="handleLocalImageUpload(this, 'admin-prod-images')" />
                   </label>
                 </div>
 
@@ -883,7 +932,7 @@
               <div class="lg:col-span-5 space-y-3">
                 ${state.products.map(p => `
                   <div class="bg-white border border-sangra-border p-3 flex items-center gap-4">
-                    <img src="${p.images[0]}" class="w-14 h-18 object-cover bg-sangra-obsidian" />
+                    <img src="${p.images[0]}" onerror="onImgError(this)" class="w-14 h-18 object-cover bg-sangra-obsidian" />
                     <div class="flex-1 min-w-0">
                       <p class="text-sm font-medium truncate">${p.nameKZ} / ${p.nameRU}</p>
                       <p class="text-xs text-sangra-muted">${p.gender.toUpperCase()} · ${p.category} · ${formatPrice(p.price)}</p>
@@ -927,7 +976,7 @@
                     <input id="admin-women-img" name="womenBanner" value="${state.siteContent.womenBanner}" class="luxury-input text-xs" />
                     <label class="px-3 py-2 border border-sangra-crimson text-sangra-crimson text-[10px] uppercase cursor-pointer flex items-center whitespace-nowrap bg-white">Upload<input type="file" accept="image/*" class="hidden" onchange="handleLocalImageUpload(this,'admin-women-img')"/></label>
                   </div>
-                  <img src="${state.siteContent.womenBanner}" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
+                  <img src="${state.siteContent.womenBanner}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
                 </div>
 
                 <div class="bg-[#FAF8F5] border border-sangra-border p-4 space-y-2">
@@ -936,7 +985,7 @@
                     <input id="admin-men-img" name="menBanner" value="${state.siteContent.menBanner}" class="luxury-input text-xs" />
                     <label class="px-3 py-2 border border-sangra-crimson text-sangra-crimson text-[10px] uppercase cursor-pointer flex items-center whitespace-nowrap bg-white">Upload<input type="file" accept="image/*" class="hidden" onchange="handleLocalImageUpload(this,'admin-men-img')"/></label>
                   </div>
-                  <img src="${state.siteContent.menBanner}" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
+                  <img src="${state.siteContent.menBanner}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
                 </div>
               </div>
 
