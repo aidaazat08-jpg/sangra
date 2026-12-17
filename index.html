@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="kk">
 <head>
   <meta charset="UTF-8" />
@@ -33,7 +33,7 @@
         }
       }
     };
-  </script>
+ </script>
   <style>
     html { scroll-behavior: smooth; }
     body {
@@ -227,6 +227,30 @@
 
     const FALLBACK_IMG = makeEditorialSVG({ type: 'corset', subtitle: 'SANGRA' });
 
+    function normalizeImgSrc(url) {
+      const s = String(url || '').trim();
+      if (!s) return FALLBACK_IMG;
+      if (s.startsWith('data:image/') || s.startsWith('http://') || s.startsWith('https://')) return s;
+      return './' + s.replace(/^\.?\//, '');
+    }
+
+    function parseImageList(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return [FALLBACK_IMG];
+      const parts = text.split(/,\s*(?=data:image\/|https?:\/\/)/);
+      const list = [];
+      for (const part of parts) {
+        const piece = part.trim();
+        if (!piece) continue;
+        if (piece.startsWith('data:image/') || piece.startsWith('http://') || piece.startsWith('https://')) {
+          list.push(piece);
+        } else {
+          piece.split(',').map(x => x.trim()).filter(Boolean).forEach(x => list.push(normalizeImgSrc(x)));
+        }
+      }
+      return list.length ? list : [FALLBACK_IMG];
+    }
+
     function onImgError(img) {
       if (!img || img.dataset.fbDone === '1') return;
       img.dataset.fbDone = '1';
@@ -380,6 +404,7 @@
             const old = existingMap.get(String(p.id)) || {};
             const rawCat = String(p.category || '');
             const catPart = (rawCat.split('/')[1] || rawCat || 'outerwear').trim().toLowerCase();
+            const parsedImgs = p.image ? parseImageList(p.image) : ((old.images && old.images.length) ? old.images : [FALLBACK_IMG]);
             return {
               id: String(p.id),
               gender: rawCat.toLowerCase().includes('men') ? 'men' : 'women',
@@ -394,7 +419,7 @@
               materialsRU: p.materials_ru || old.materialsRU || '',
               sizes: (p.sizes || 'XS, S, M, L').split(',').map(s => s.trim()).filter(Boolean),
               colors: ['Crimson', 'Black'],
-              images: (old.images && old.images.length) ? old.images : (p.image ? [p.image] : [FALLBACK_IMG])
+              images: parsedImgs
             };
           });
           saveLS('products', state.products);
@@ -464,7 +489,7 @@
             const p = state.products.find(x => x.id === item.productId);
             if (!p) return '';
             return `<div class="flex gap-4 border-b border-sangra-border pb-4">
-              <img src="${p.images[0]}" onerror="onImgError(this)" class="w-20 h-24 object-cover bg-sangra-obsidian" />
+              <img src="${normalizeImgSrc(p.images[0])}" onerror="onImgError(this)" class="w-20 h-24 object-cover bg-sangra-obsidian" />
               <div class="flex-1 flex flex-col justify-between">
                 <div><h4 class="text-sm font-medium">${state.lang === 'kz' ? p.nameKZ : p.nameRU}</h4><p class="text-xs text-sangra-muted">${t('size')}: ${item.size} × ${item.qty}</p></div>
                 <div class="flex justify-between items-center"><span class="text-sm font-medium">${formatPrice(p.price * item.qty)}</span><button onclick="removeCartItem(${idx})" class="text-xs text-sangra-crimson hover:underline">${t('delete')}</button></div>
@@ -593,8 +618,8 @@
     function productCardHTML(p) {
       const liked = state.wishlist.includes(p.id);
       const name = state.lang === 'kz' ? p.nameKZ : p.nameRU;
-      const img1 = (p.images && p.images[0]) || FALLBACK_IMG;
-      const img2 = (p.images && p.images[1]) || img1;
+      const img1 = normalizeImgSrc(p.images && p.images[0]);
+      const img2 = normalizeImgSrc((p.images && p.images[1]) || img1);
       return `
         <article onclick="navigate('product',{productId:'${p.id}'})" class="product-card group cursor-pointer flex flex-col">
           <div class="relative aspect-[3/4] overflow-hidden bg-sangra-obsidian mb-3">
@@ -614,7 +639,7 @@
       return `
         <div class="animate-fade">
           <section class="relative w-full h-[78vh] min-h-[520px] max-h-[820px] overflow-hidden bg-sangra-obsidian">
-            <img src="${sc.heroImage}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90" alt="SANGRA Hero" />
+            <img src="${normalizeImgSrc(sc.heroImage)}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90" alt="SANGRA Hero" />
             <div class="absolute inset-0 bg-gradient-to-t from-sangra-obsidian via-sangra-obsidian/35 to-transparent"></div>
             <div class="absolute inset-0 flex flex-col items-center justify-end text-center text-white px-6 pb-16 sm:pb-24">
               <p class="text-[11px] uppercase tracking-[0.35em] text-white bg-sangra-crimson px-4 py-1 mb-5 font-medium">${sc.logoText || 'SANGRA'} · FW 26/27</p>
@@ -644,8 +669,8 @@
 
           <section class="max-w-[1440px] mx-auto px-4 sm:px-8 pt-20">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              <div onclick="navigate('catalog',{mode:'women'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.womenBanner}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('womenCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('womenSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
-              <div onclick="navigate('catalog',{mode:'men'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${sc.menBanner}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('menCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('menSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
+              <div onclick="navigate('catalog',{mode:'women'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${normalizeImgSrc(sc.womenBanner)}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('womenCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('womenSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
+              <div onclick="navigate('catalog',{mode:'men'})" class="group relative aspect-[4/5] overflow-hidden cursor-pointer bg-sangra-obsidian"><img src="${normalizeImgSrc(sc.menBanner)}" onerror="onImgError(this)" class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-700" /><div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div><div class="absolute bottom-8 left-8 right-8 text-white"><h2 class="font-serif text-3xl sm:text-5xl tracking-wide">${t('menCollection')}</h2><p class="text-xs sm:text-sm text-white/80 mt-2 max-w-sm">${t('menSub')}</p><span class="inline-block mt-5 text-[11px] uppercase tracking-[0.22em] border-b border-white pb-1">${t('viewAll')}</span></div></div>
             </div>
           </section>
 
@@ -706,7 +731,7 @@
         <div class="max-w-6xl mx-auto px-4 sm:px-8 pt-12 animate-fade">
           <button onclick="navigate('catalog',{mode:'new'})" class="text-xs uppercase tracking-[0.18em] mb-6 hover:text-sangra-crimson">← ${t('viewAll')}</button>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
-            <div class="aspect-[3/4] bg-sangra-obsidian overflow-hidden"><img src="${p.images[0]}" onerror="onImgError(this)" class="w-full h-full object-cover" /></div>
+            <div class="aspect-[3/4] bg-sangra-obsidian overflow-hidden"><img src="${normalizeImgSrc(p.images[0])}" onerror="onImgError(this)" class="w-full h-full object-cover" /></div>
             <div class="flex flex-col justify-center space-y-5">
               <h1 class="font-serif text-4xl">${name}</h1>
               <p class="font-serif text-2xl text-sangra-crimson">${formatPrice(p.price)}</p>
@@ -782,9 +807,7 @@
       const fd = new FormData(e.target);
       const id = (fd.get('id') || '').trim() || ('sg_' + Date.now());
       const rawImgs = (fd.get('images') || '').trim();
-      const imgs = rawImgs
-        ? rawImgs.split(/,\s*(?=data:image\/|https?:\/\/)/).map(s => s.trim()).filter(Boolean)
-        : [FALLBACK_IMG];
+      const imgs = parseImageList(rawImgs);
 
       const obj = {
         id,
@@ -915,7 +938,7 @@
                 </div>
 
                 <div class="space-y-2">
-                  <input id="admin-prod-images" name="images" required value="${editP ? editP.images.join(', ') : ''}" placeholder="Сурет сілтемесі немесе төменнен жүктеңіз" class="luxury-input text-xs" />
+                  <input id="admin-prod-images" name="images" required value="${editP ? editP.images.join(', ') : ''}" placeholder="Сурет сілтемесі (мысалы: photo.jpg немесе https://...) немесе төменнен жүктеңіз" class="luxury-input text-xs" />
                   <label class="upload-dropzone flex items-center justify-center gap-2 py-2.5 px-3 text-xs uppercase tracking-wider text-sangra-crimson cursor-pointer">
                     <span>${t('uploadPhotoBtn')} (2+)</span>
                     <input type="file" accept="image/*" multiple class="hidden" onchange="handleLocalImageUpload(this, 'admin-prod-images')" />
@@ -932,7 +955,7 @@
               <div class="lg:col-span-5 space-y-3">
                 ${state.products.map(p => `
                   <div class="bg-white border border-sangra-border p-3 flex items-center gap-4">
-                    <img src="${p.images[0]}" onerror="onImgError(this)" class="w-14 h-18 object-cover bg-sangra-obsidian" />
+                    <img src="${normalizeImgSrc(p.images[0])}" onerror="onImgError(this)" class="w-14 h-18 object-cover bg-sangra-obsidian" />
                     <div class="flex-1 min-w-0">
                       <p class="text-sm font-medium truncate">${p.nameKZ} / ${p.nameRU}</p>
                       <p class="text-xs text-sangra-muted">${p.gender.toUpperCase()} · ${p.category} · ${formatPrice(p.price)}</p>
@@ -976,7 +999,7 @@
                     <input id="admin-women-img" name="womenBanner" value="${state.siteContent.womenBanner}" class="luxury-input text-xs" />
                     <label class="px-3 py-2 border border-sangra-crimson text-sangra-crimson text-[10px] uppercase cursor-pointer flex items-center whitespace-nowrap bg-white">Upload<input type="file" accept="image/*" class="hidden" onchange="handleLocalImageUpload(this,'admin-women-img')"/></label>
                   </div>
-                  <img src="${state.siteContent.womenBanner}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
+                  <img src="${normalizeImgSrc(state.siteContent.womenBanner)}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
                 </div>
 
                 <div class="bg-[#FAF8F5] border border-sangra-border p-4 space-y-2">
@@ -985,7 +1008,7 @@
                     <input id="admin-men-img" name="menBanner" value="${state.siteContent.menBanner}" class="luxury-input text-xs" />
                     <label class="px-3 py-2 border border-sangra-crimson text-sangra-crimson text-[10px] uppercase cursor-pointer flex items-center whitespace-nowrap bg-white">Upload<input type="file" accept="image/*" class="hidden" onchange="handleLocalImageUpload(this,'admin-men-img')"/></label>
                   </div>
-                  <img src="${state.siteContent.menBanner}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
+                  <img src="${normalizeImgSrc(state.siteContent.menBanner)}" onerror="onImgError(this)" class="w-full h-36 object-cover bg-sangra-obsidian mt-2" />
                 </div>
               </div>
 
